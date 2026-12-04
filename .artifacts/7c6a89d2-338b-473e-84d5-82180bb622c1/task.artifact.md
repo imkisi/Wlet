@@ -1,0 +1,14 @@
+- [ ] Phase 1: Database entities, DAO, and BackupRestoreManager
+  - [ ] Update Transaction entity with paymentMethod and tags, add indices
+  - [ ] Create SavingTarget entity and SavingTargetDao
+  - [ ] Update AppDatabase
+  - [ ] Implement BackupRestoreManager for JSON export/import
+- [ ] Phase 2: Repository and ViewModel updates
+  - [ ] Update FinanceRepository for savings targets and backup/restore
+  - [ ] Update FinanceViewModel with performance optimizations and savings/backup actions
+- [ ] Phase 3: UI Implementation
+  - [ ] Create SavingTargetsScreen for custom saving targets management
+  - [ ] Update HomeScreen transaction dialog for payment method and tags
+  - [ ] Update SettingsScreen with Backup, Restore, and Saving Targets navigation
+  - [ ] Optimize DashboardScreen performance and filtering
+- [ ] Phase 4: Build verification & testing

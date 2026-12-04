@@ -26,15 +26,11 @@ import com.example.wlet.ui.dashboard.DashboardScreenContent
 import com.example.wlet.ui.home.AddEditTransactionSheetContent
 import com.example.wlet.ui.home.FloatingDock
 import com.example.wlet.ui.home.HomeScreenContent
+import com.example.wlet.ui.savings.SavingTargetsScreen
 import com.example.wlet.ui.settings.SettingsScreenContent
 import com.example.wlet.ui.theme.WletTheme
 import kotlinx.coroutines.launch
 
-/**
- * MainActivity is the primary entry point of the application.
- * It manages the app's root navigation structure using a HorizontalPager and coordinates
- * global UI elements like the Transaction entry Bottom Sheet.
- */
 class MainActivity : AppCompatActivity() {
 
     private val viewModel: FinanceViewModel by viewModels {
@@ -43,11 +39,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Force Day (Light) mode globally
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
         super.onCreate(savedInstanceState)
         
-        // Restore application locale from settings
         val app = application as WletApplication
         val savedLang = app.settingsManager.language
         val appLocale = LocaleListCompat.forLanguageTags(savedLang)
@@ -63,31 +57,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Responds to new intents (e.g., from widgets) while the activity is in the foreground.
-     */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
     }
 }
 
-/**
- * MainContainer manages the navigation and shared states like Bottom Sheets.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
-    val pagerState = rememberPagerState(pageCount = { 3 })
+    val pagerState = rememberPagerState(pageCount = { 4 })
     val coroutineScope = rememberCoroutineScope()
     val categories by viewModel.allCategories.collectAsState(initial = emptyList())
 
-    // Shared Bottom Sheet State for Adding/Editing Transactions
     val addEditSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddEditSheet by remember { mutableStateOf(false) }
     var transactionToEdit by remember { mutableStateOf<Transaction?>(null) }
 
-    // Check for Widget Action
     LaunchedEffect(intent) {
         if (intent?.getBooleanExtra("SHOW_ADD_SHEET", false) == true) {
             transactionToEdit = null
@@ -114,11 +100,16 @@ fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
                     }
                 )
                 1 -> DashboardScreenContent(viewModel)
-                2 -> SettingsScreenContent(viewModel)
+                2 -> SavingTargetsScreen(
+                    viewModel = viewModel,
+                    onBack = {
+                        coroutineScope.launch { pagerState.animateScrollToPage(0) }
+                    }
+                )
+                3 -> SettingsScreenContent(viewModel)
             }
         }
 
-        // Action Buttons (Fixed at bottom center)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -131,8 +122,11 @@ fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
                 onDashboardClick = {
                     coroutineScope.launch { pagerState.animateScrollToPage(1) }
                 },
-                onSettingsClick = {
+                onSavingsClick = {
                     coroutineScope.launch { pagerState.animateScrollToPage(2) }
+                },
+                onSettingsClick = {
+                    coroutineScope.launch { pagerState.animateScrollToPage(3) }
                 },
                 onAddClick = {
                     transactionToEdit = null
@@ -141,7 +135,6 @@ fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
             )
         }
 
-        // Modal Bottom Sheet for Transaction Input
         if (showAddEditSheet) {
             ModalBottomSheet(
                 onDismissRequest = { showAddEditSheet = false },
@@ -152,7 +145,7 @@ fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
                     title = if (transactionToEdit == null) stringResource(R.string.add_transaction) else stringResource(R.string.edit_transaction),
                     transaction = transactionToEdit,
                     categories = categories,
-                    onSave = { name, amount, desc, categoryName, type ->
+                    onSave = { name, amount, desc, categoryName, type, paymentMethod, tags ->
                         coroutineScope.launch {
                             val categoryId = viewModel.getOrCreateCategory(categoryName, type)
                             if (transactionToEdit == null) {
@@ -163,7 +156,9 @@ fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
                                         date = System.currentTimeMillis(),
                                         description = desc,
                                         categoryId = categoryId,
-                                        transactionType = type
+                                        transactionType = type,
+                                        paymentMethod = paymentMethod,
+                                        tags = tags
                                     )
                                 )
                             } else {
@@ -173,7 +168,9 @@ fun MainContainer(viewModel: FinanceViewModel, intent: Intent?) {
                                         amount = amount,
                                         description = desc,
                                         categoryId = categoryId,
-                                        transactionType = type
+                                        transactionType = type,
+                                        paymentMethod = paymentMethod,
+                                        tags = tags
                                     )
                                 )
                             }

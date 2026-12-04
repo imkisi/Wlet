@@ -10,6 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 class WletApplication : Application() {
     val applicationScope = CoroutineScope(SupervisorJob())
     val database by lazy { AppDatabase.getDatabase(this, applicationScope) }
-    val repository by lazy { FinanceRepository(database.transactionDao()) }
+    val repository by lazy { FinanceRepository(database.transactionDao(), database.savingTargetDao()) }
     val settingsManager by lazy { SettingsManager(this) }
 }

@@ -3,6 +3,7 @@ package com.example.wlet.ui.dashboard
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,8 +28,8 @@ import com.example.wlet.data.local.entities.Transaction
 import com.example.wlet.ui.FinanceViewModel
 import com.example.wlet.ui.theme.RobotoMono
 import com.example.wlet.ui.theme.WletTheme
-import com.example.wlet.ui.theme.getVerticalThemedGradient
 import com.example.wlet.ui.util.formatCurrency
+import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.*
 
@@ -44,6 +45,7 @@ fun DashboardScreenContent(viewModel: FinanceViewModel) {
     DashboardScreenUI(transactions, categories, currentCurrency)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreenUI(
     transactions: List<Transaction>,
@@ -51,6 +53,9 @@ fun DashboardScreenUI(
     currencyCode: String
 ) {
     var selectedTab by remember { mutableStateOf(1) } // 0: Minggu, 1: Bulan, 2: Tahun
+    var selectedCategoryData by remember { mutableStateOf<Triple<Category?, Double, List<Transaction>>?>(null) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     val tabs = listOf(
         stringResource(R.string.week),
         stringResource(R.string.month),
@@ -164,7 +169,6 @@ fun DashboardScreenUI(
                 }
             }
 
-
             Spacer(modifier = Modifier.height(48.dp))
 
             // Bubble Visualization
@@ -174,7 +178,15 @@ fun DashboardScreenUI(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                BubbleCluster(categoryExpenses, totalExpense, currencyCode)
+                BubbleCluster(
+                    categoryExpenses = categoryExpenses,
+                    total = totalExpense,
+                    currencyCode = currencyCode,
+                    onBubbleClick = { category, amount ->
+                        val transList = filteredTransactions.filter { it.categoryId == category?.id }
+                        selectedCategoryData = Triple(category, amount, transList)
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -201,6 +213,119 @@ fun DashboardScreenUI(
                 )
             }
         }
+
+        // Category Detail Modal Bottom Sheet
+        if (selectedCategoryData != null) {
+            val (category, amount, txs) = selectedCategoryData!!
+            val catName = category?.name ?: stringResource(R.string.other)
+            ModalBottomSheet(
+                onDismissRequest = { selectedCategoryData = null },
+                sheetState = sheetState,
+                containerColor = Color(0xFFF0ECE9)
+            ) {
+                CategoryDetailSheet(
+                    categoryName = catName,
+                    totalAmount = amount,
+                    transactions = txs,
+                    currencyCode = currencyCode,
+                    onClose = { selectedCategoryData = null }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CategoryDetailSheet(
+    categoryName: String,
+    totalAmount: Double,
+    transactions: List<Transaction>,
+    currencyCode: String,
+    onClose: () -> Unit
+) {
+    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(24.dp)
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = categoryName,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            fontFamily = RobotoMono
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "Total Spent: ${formatCurrency(totalAmount, currencyCode)}",
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.Red,
+            fontFamily = RobotoMono
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+
+        if (transactions.isEmpty()) {
+            Text("No transactions in this category", fontFamily = RobotoMono, color = Color.Gray)
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(transactions, key = { it.id }) { tx ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(tx.name, fontWeight = FontWeight.Bold, fontFamily = RobotoMono)
+                                Text(
+                                    formatCurrency(tx.amount, currencyCode),
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.Red,
+                                    fontFamily = RobotoMono
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Payment: ${tx.paymentMethod}", style = MaterialTheme.typography.bodySmall, color = Color.Gray, fontFamily = RobotoMono)
+                                Text(dateFormatter.format(Date(tx.date)), style = MaterialTheme.typography.bodySmall, color = Color.Gray, fontFamily = RobotoMono)
+                            }
+                            if (!tx.tags.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text("Tags: ${tx.tags}", style = MaterialTheme.typography.bodySmall, color = Color.Blue, fontFamily = RobotoMono)
+                            }
+                            if (!tx.description.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text("Note: ${tx.description}", style = MaterialTheme.typography.bodySmall, color = Color.DarkGray, fontFamily = RobotoMono)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+            onClick = onClose,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.Blue)
+        ) {
+            Text("Close", fontFamily = RobotoMono, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -211,7 +336,8 @@ fun DashboardScreenUI(
 fun BubbleCluster(
     categoryExpenses: List<Triple<Category?, Double, Color>>,
     total: Double,
-    currencyCode: String
+    currencyCode: String,
+    onBubbleClick: (Category?, Double) -> Unit
 ) {
     if (total == 0.0) {
         Box(
@@ -252,6 +378,7 @@ fun BubbleCluster(
                 val ratio = (node.amount / total).toFloat()
 
                 Surface(
+                    onClick = { onBubbleClick(node.category, node.amount) },
                     modifier = Modifier
                         .offset(x = (node.x + floatX).dp, y = (node.y + floatY).dp)
                         .size(node.size.dp),

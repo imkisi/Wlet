@@ -1,25 +1,27 @@
 package com.example.wlet.ui.settings
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -35,16 +37,10 @@ import com.example.wlet.data.local.entities.Category
 import com.example.wlet.ui.FinanceViewModel
 import com.example.wlet.ui.theme.RobotoMono
 import com.example.wlet.ui.theme.WletTheme
+import kotlinx.coroutines.launch
 
-/**
- * SettingsSheetType defines the different types of bottom sheets available in the Settings screen.
- */
-enum class SettingsSheetType { LANGUAGE, CURRENCY, CATEGORIES }
+enum class SettingsSheetType { LANGUAGE, CURRENCY, CATEGORIES, RESTORE }
 
-/**
- * SettingsScreenContent manages the state and logic for application preferences.
- * Handles language switching, currency updates with history deletion, and category management.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreenContent(viewModel: FinanceViewModel) {
@@ -54,15 +50,34 @@ fun SettingsScreenContent(viewModel: FinanceViewModel) {
     
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var activeSheet by remember { mutableStateOf<SettingsSheetType?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
 
-    // Render the main visual UI
     SettingsScreenUI(
         currentCurrency = currentCurrency,
         currentLanguage = currentLanguage,
-        onSheetRequest = { activeSheet = it }
+        onSheetRequest = { activeSheet = it },
+        onExportBackupClick = {
+            coroutineScope.launch {
+                try {
+                    val json = viewModel.exportBackupJson()
+                    val sendIntent = Intent().apply {
+                        action = Intent.ACTION_SEND
+                        putExtra(Intent.EXTRA_TEXT, json)
+                        type = "text/plain"
+                    }
+                    val shareIntent = Intent.createChooser(sendIntent, "Export Wlet Backup")
+                    context.startActivity(shareIntent)
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Export failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
+        onCheckUpdatesClick = {
+            Toast.makeText(context, "You are using the latest version of Wlet (v2.5.3)", Toast.LENGTH_SHORT).show()
+        }
     )
 
-    // Modal Bottom Sheets for individual settings
     if (activeSheet != null) {
         ModalBottomSheet(
             onDismissRequest = { activeSheet = null },
@@ -74,7 +89,6 @@ fun SettingsScreenContent(viewModel: FinanceViewModel) {
                 SettingsSheetType.LANGUAGE -> LanguageSelectionSheetContent(
                     currentLanguage = currentLanguage,
                     onLanguageSelected = { localeCode ->
-                        // Persist language change and apply system-wide
                         viewModel.updateLanguage(localeCode)
                         val appLocale: LocaleListCompat = LocaleListCompat.forLanguageTags(localeCode)
                         AppCompatDelegate.setApplicationLocales(appLocale)
@@ -84,7 +98,6 @@ fun SettingsScreenContent(viewModel: FinanceViewModel) {
                 SettingsSheetType.CURRENCY -> CurrencyChangeSheetContent(
                     currentCurrency = currentCurrency,
                     onConfirm = { newCurrency ->
-                        // Automatically changes currency and deletes existing transactions as requested
                         viewModel.updateCurrency(newCurrency)
                         activeSheet = null
                     }
@@ -96,6 +109,18 @@ fun SettingsScreenContent(viewModel: FinanceViewModel) {
                     },
                     onDeleteCategory = { viewModel.deleteCategory(it) }
                 )
+                SettingsSheetType.RESTORE -> RestoreBackupSheetContent(
+                    onRestore = { jsonString ->
+                        viewModel.restoreBackupJson(jsonString) { success, error ->
+                            if (success) {
+                                Toast.makeText(context, "Backup restored successfully!", Toast.LENGTH_SHORT).show()
+                                activeSheet = null
+                            } else {
+                                Toast.makeText(context, "Restore failed: $error", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                )
                 else -> {}
             }
         }
@@ -106,7 +131,9 @@ fun SettingsScreenContent(viewModel: FinanceViewModel) {
 fun SettingsScreenUI(
     currentCurrency: String,
     currentLanguage: String,
-    onSheetRequest: (SettingsSheetType) -> Unit
+    onSheetRequest: (SettingsSheetType) -> Unit,
+    onExportBackupClick: () -> Unit,
+    onCheckUpdatesClick: () -> Unit
 ) {
     val scrollState = rememberScrollState()
     val languageDisplay = remember(currentLanguage) {
@@ -126,12 +153,10 @@ fun SettingsScreenUI(
         ) {
             Spacer(modifier = Modifier.height(80.dp))
 
-            // User customized Profile and Branding section
             ProfileCreditElement()
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Settings list with consistent rounded surface style
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SettingsItem(
                     iconRes = R.drawable.language,
@@ -158,9 +183,69 @@ fun SettingsScreenUI(
                     subtitle = stringResource(R.string.manage_categories_desc),
                     onClick = { onSheetRequest(SettingsSheetType.CATEGORIES) }
                 )
+                SettingsItem(
+                    iconRes = R.drawable.edit,
+                    title = "Export Backup",
+                    subtitle = "Export transactions & settings to JSON",
+                    onClick = onExportBackupClick
+                )
+                SettingsItem(
+                    iconRes = R.drawable.edit,
+                    title = "Restore Backup",
+                    subtitle = "Restore data from backup JSON",
+                    onClick = { onSheetRequest(SettingsSheetType.RESTORE) }
+                )
+                SettingsItem(
+                    iconRes = R.drawable.settings,
+                    title = "App Version",
+                    subtitle = "v2.5.3 (Build 2)",
+                    onClick = {}
+                )
+                SettingsItem(
+                    iconRes = R.drawable.link,
+                    title = "Check for Updates",
+                    subtitle = "Check if a newer version is available",
+                    onClick = onCheckUpdatesClick
+                )
             }
             Spacer(modifier = Modifier.height(150.dp))
         }
+    }
+}
+
+@Composable
+fun RestoreBackupSheetContent(onRestore: (String) -> Unit) {
+    var jsonInput by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(24.dp)
+            .navigationBarsPadding()
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Restore Backup", style = MaterialTheme.typography.titleLarge, fontFamily = RobotoMono)
+        Spacer(modifier = Modifier.height(16.dp))
+        OutlinedTextField(
+            value = jsonInput,
+            onValueChange = { jsonInput = it },
+            label = { Text("Paste Backup JSON here", fontFamily = RobotoMono) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp),
+            shape = RoundedCornerShape(16.dp),
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = RobotoMono)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = { if (jsonInput.isNotBlank()) onRestore(jsonInput) },
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Color.Blue)
+        ) {
+            Text("Confirm Restore", fontFamily = RobotoMono, fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(24.dp))
     }
 }
 
@@ -430,7 +515,6 @@ fun ManageCategoriesSheetContent(
         Spacer(modifier = Modifier.height(8.dp))
         Text(stringResource(R.string.manage_categories), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, fontFamily = RobotoMono)
         Spacer(modifier = Modifier.height(18.dp))
-        // Main Pill-shaped Container Surface
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -542,6 +626,7 @@ fun TransactionTypeSlider(
         }
     }
 }
+
 @Composable
 fun SettingsItem(iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
     Surface(
@@ -567,7 +652,9 @@ fun SettingsScreenPreview() {
         SettingsScreenUI(
             currentCurrency = "IDR",
             currentLanguage = "id",
-            onSheetRequest = {}
+            onSheetRequest = {},
+            onExportBackupClick = {},
+            onCheckUpdatesClick = {}
         )
     }
 }

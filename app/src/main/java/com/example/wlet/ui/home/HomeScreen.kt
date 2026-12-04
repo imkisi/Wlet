@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,9 +34,6 @@ import com.example.wlet.ui.util.formatCurrency
 import java.text.SimpleDateFormat
 import java.util.*
 
-/**
- * Provides the standard vertical gradient used across the application for cards and containers.
- */
 @Composable
 fun getVerticalThemedGradient(): Brush {
     return Brush.verticalGradient(
@@ -44,10 +43,6 @@ fun getVerticalThemedGradient(): Brush {
     )
 }
 
-/**
- * HomeScreenContent manages the main view of the application.
- * Displays total balance and transaction list filtered for the current month.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreenContent(
@@ -63,7 +58,6 @@ fun HomeScreenContent(
     var selectedTransaction by remember { mutableStateOf<Transaction?>(null) }
     var isDetailSheetVisible by remember { mutableStateOf(false) }
 
-    // Optimization: Auto-hide transactions from more than a month ago
     val filteredTransactions = remember(allTransactions) {
         val oneMonthAgo = Calendar.getInstance().apply {
             add(Calendar.MONTH, -1)
@@ -77,7 +71,6 @@ fun HomeScreenContent(
         SimpleDateFormat("EEEE, d MMMM", appLocale).format(Date())
     }
 
-    // Optimization: Derived state for grouping to prevent expensive re-calculations
     val groupedTransactions = remember(filteredTransactions, currentLanguage) {
         filteredTransactions.groupBy {
             SimpleDateFormat("dd MMM", appLocale).format(Date(it.date))
@@ -116,7 +109,7 @@ fun HomeScreenContent(
                     }
                 }
             } else {
-                items(groupedTransactions.entries.toList()) { entry ->
+                items(groupedTransactions.entries.toList(), key = { it.key }) { entry ->
                     DailyTransactionCard(
                         date = entry.key,
                         dailyTransactions = entry.value,
@@ -156,24 +149,26 @@ fun HomeScreenContent(
     }
 }
 
-/**
- * Reusable Bottom Sheet content for adding or editing transactions.
- */
 @Composable
 fun AddEditTransactionSheetContent(
     title: String,
     transaction: Transaction? = null,
     categories: List<Category>,
-    onSave: (String, Double, String, String, String) -> Unit
+    onSave: (String, Double, String, String, String, String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(transaction?.name ?: "") }
     var amount by remember { mutableStateOf(transaction?.amount?.toLong()?.toString() ?: "") }
     var description by remember { mutableStateOf(transaction?.description ?: "") }
     var transactionType by remember { mutableStateOf(transaction?.transactionType ?: "EXPENSE") }
-    
+    var paymentMethod by remember { mutableStateOf(transaction?.paymentMethod ?: "Cash") }
+    var tags by remember { mutableStateOf(transaction?.tags ?: "") }
+
     val initialCategoryName = categories.find { it.id == transaction?.categoryId }?.name ?: ""
     var categoryInput by remember { mutableStateOf(initialCategoryName) }
     var expanded by remember { mutableStateOf(false) }
+    var paymentExpanded by remember { mutableStateOf(false) }
+
+    val paymentMethods = listOf("Cash", "Credit Card", "Bank Transfer", "E-Wallet")
 
     Column(
         modifier = Modifier
@@ -207,7 +202,6 @@ fun AddEditTransactionSheetContent(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Transaction Type Selector (Income/Expense)
         Surface(
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = CircleShape,
@@ -288,6 +282,50 @@ fun AddEditTransactionSheetContent(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
+
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = paymentMethod,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Payment Method", fontFamily = RobotoMono) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = RobotoMono),
+                trailingIcon = {
+                    IconButton(onClick = { paymentExpanded = !paymentExpanded }) {
+                        Icon(painter = painterResource(id = R.drawable.currency), contentDescription = null, modifier = Modifier.size(24.dp))
+                    }
+                }
+            )
+            DropdownMenu(
+                expanded = paymentExpanded,
+                onDismissRequest = { paymentExpanded = false }
+            ) {
+                paymentMethods.forEach { method ->
+                    DropdownMenuItem(
+                        text = { Text(method, fontFamily = RobotoMono) },
+                        onClick = {
+                            paymentMethod = method
+                            paymentExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        OutlinedTextField(
+            value = tags,
+            onValueChange = { tags = it },
+            label = { Text("Tags (comma separated, e.g. food,work)", fontFamily = RobotoMono) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = RobotoMono),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
         OutlinedTextField(
             value = description,
             onValueChange = { description = it },
@@ -302,7 +340,7 @@ fun AddEditTransactionSheetContent(
             onClick = {
                 val amt = amount.toDoubleOrNull() ?: 0.0
                 if (name.isNotBlank() && amt > 0 && categoryInput.isNotBlank()) {
-                    onSave(name, amt, description, categoryInput, transactionType)
+                    onSave(name, amt, description, categoryInput, transactionType, paymentMethod, tags)
                 }
             },
             modifier = Modifier.fillMaxWidth().height(56.dp),
@@ -403,13 +441,14 @@ fun TransactionRow(transaction: Transaction, categoryName: String, currencyCode:
 }
 
 @Composable
-fun FloatingDock(onHomeClick: () -> Unit, onDashboardClick: () -> Unit, onSettingsClick: () -> Unit, onAddClick: () -> Unit) {
+fun FloatingDock(onHomeClick: () -> Unit, onDashboardClick: () -> Unit, onSavingsClick: () -> Unit, onSettingsClick: () -> Unit, onAddClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 16.dp)) {
         Surface(shape = CircleShape, shadowElevation = 6.dp, color = Color.White) {
             Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onHomeClick, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.home), "Home", Modifier.size(24.dp), Color.Black) }
-                IconButton(onClick = onDashboardClick, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.dashboard), "Dashboard", Modifier.size(24.dp), Color.Black) }
-                IconButton(onClick = onSettingsClick, modifier = Modifier.size(48.dp)) { Icon(painterResource(R.drawable.settings), "Settings", Modifier.size(24.dp), Color.Black) }
+                IconButton(onClick = onHomeClick, modifier = Modifier.size(44.dp)) { Icon(painterResource(R.drawable.home), "Home", Modifier.size(22.dp), Color.Black) }
+                IconButton(onClick = onDashboardClick, modifier = Modifier.size(44.dp)) { Icon(painterResource(R.drawable.dashboard), "Dashboard", Modifier.size(22.dp), Color.Black) }
+                IconButton(onClick = onSavingsClick, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.Savings, "Savings", Modifier.size(22.dp), Color.Black) }
+                IconButton(onClick = onSettingsClick, modifier = Modifier.size(44.dp)) { Icon(painterResource(R.drawable.settings), "Settings", Modifier.size(22.dp), Color.Black) }
             }
         }
         Spacer(modifier = Modifier.width(16.dp))
@@ -421,7 +460,7 @@ fun FloatingDock(onHomeClick: () -> Unit, onDashboardClick: () -> Unit, onSettin
 
 @Composable
 fun EditDeleteSheetContent(transaction: Transaction?, categories: List<Category>, currencyCode: String, onClose: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
-    val categoryName = categories.find { it.id == transaction?.categoryId }?.name ?: "Tanpa Kategori"
+    val categoryName = categories.find { id -> id.id == transaction?.categoryId }?.name ?: "Tanpa Kategori"
     Column(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 16.dp)
@@ -457,11 +496,15 @@ fun EditDeleteSheetContent(transaction: Transaction?, categories: List<Category>
             ) {
                 DetailRow(label = "Name", value = transaction?.name ?: "")
                 DetailRow(
-                    label = "Ammount",
+                    label = "Amount",
                     value = formatCurrency(transaction?.amount ?: 0.0, currencyCode),
                     valueColor = if (transaction?.transactionType == "INCOME") Color.Blue else Color.Black
                 )
-                DetailRow(label = "Categories", value = categoryName)
+                DetailRow(label = "Category", value = categoryName)
+                DetailRow(label = "Payment Method", value = transaction?.paymentMethod ?: "Cash")
+                if (!transaction?.tags.isNullOrBlank()) {
+                    DetailRow(label = "Tags", value = transaction?.tags ?: "")
+                }
                 DetailRow(label = "Description", value = transaction?.description?.ifBlank { "-" } ?: "-")
             }
         }
@@ -499,62 +542,9 @@ fun EditDeleteSheetContent(transaction: Transaction?, categories: List<Category>
 }
 
 @Composable
-fun DetailRow(label: String, value: String, valueColor: Color = Color.Black, isAmount: Boolean = false, type: String? = null) {
-    Column(modifier = Modifier.padding(vertical = 8.dp)) {
+fun DetailRow(label: String, value: String, valueColor: Color = Color.Black) {
+    Column(modifier = Modifier.padding(vertical = 4.dp)) {
         Text(text = label, style = MaterialTheme.typography.labelMedium, color = Color.Gray, fontFamily = RobotoMono)
-        val color = if (isAmount) (if (type == "INCOME") Color.Blue else Color.Red) else Color.Black
-        Text(text = if (isAmount) (if (type == "INCOME") "+" else "-") + value else value, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = RobotoMono), color = color)
+        Text(text = value, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = RobotoMono), color = valueColor)
     }
 }
-
-@Preview(showBackground = true)
-@Composable
-fun HeaderSectionPreview() { WletTheme { HeaderSection("Senin, 10 Maret", "Rp 500.000") } }
-
-@Preview(showBackground = true)
-@Composable
-fun EditDeleteSheetContentPreview() {
-    val categories = listOf(
-        Category(id = 1, name = "Makanan", type = "EXPENSE"),
-        Category(id = 2, name = "Gaji", type = "INCOME"),
-        Category(id = 3, name = "Hiburan", type = "EXPENSE")
-    )
-    val transaction = Transaction(
-        id = 1,
-        name = "Makan Siang",
-        amount = 50000.0,
-        date = System.currentTimeMillis(),
-        description = "Makan bakso bersama teman",
-        categoryId = 1,
-        transactionType = "EXPENSE"
-    )
-    WletTheme {
-        EditDeleteSheetContent(
-            transaction = transaction,
-            categories = categories,
-            currencyCode = "IDR",
-            onClose = {},
-            onEdit = {},
-            onDelete = {}
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-fun AddEditTransactionSheetContentPreview() {
-    val categories = listOf(
-        Category(id = 1, name = "Makanan", type = "EXPENSE"),
-        Category(id = 2, name = "Gaji", type = "INCOME"),
-        Category(id = 3, name = "Hiburan", type = "EXPENSE")
-    )
-    WletTheme {
-        AddEditTransactionSheetContent(
-            title = "Tambah Transaksi",
-            transaction = null,
-            categories = categories,
-            onSave = { _, _, _, _, _ -> }
-        )
-    }
-}
-

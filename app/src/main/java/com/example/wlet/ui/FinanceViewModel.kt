@@ -5,19 +5,24 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.wlet.data.BackupRestoreManager
 import com.example.wlet.data.SettingsManager
 import com.example.wlet.data.local.entities.Category
+import com.example.wlet.data.local.entities.SavingTarget
 import com.example.wlet.data.local.entities.Transaction
 import com.example.wlet.data.repository.FinanceRepository
 import com.example.wlet.ui.widget.updateWletWidget
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Shared ViewModel for all screens.
- * Manages transactions, categories, and application settings.
+ * Manages transactions, categories, saving targets, and application settings.
  */
 class FinanceViewModel(
     application: Application,
@@ -25,8 +30,16 @@ class FinanceViewModel(
     private val settingsManager: SettingsManager
 ) : AndroidViewModel(application) {
 
-    val allTransactions: Flow<List<Transaction>> = repository.allTransactions
-    val allCategories: Flow<List<Category>> = repository.allCategories
+    private val backupRestoreManager = BackupRestoreManager(settingsManager)
+
+    val allTransactions: StateFlow<List<Transaction>> = repository.allTransactions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCategories: StateFlow<List<Category>> = repository.allCategories
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allSavingTargets: StateFlow<List<SavingTarget>> = repository.allSavingTargets
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _currency = MutableStateFlow(settingsManager.currency)
     val currency: StateFlow<String> = _currency
@@ -113,6 +126,50 @@ class FinanceViewModel(
     suspend fun getOrCreateCategory(name: String, type: String): Long {
         val existing = repository.getCategoryByNameAndType(name, type)
         return existing?.id ?: repository.addCategory(Category(name = name, type = type))
+    }
+
+    // Saving Targets operations
+    fun insertSavingTarget(target: SavingTarget) = viewModelScope.launch {
+        repository.addSavingTarget(target)
+    }
+
+    fun updateSavingTarget(target: SavingTarget) = viewModelScope.launch {
+        repository.updateSavingTarget(target)
+    }
+
+    fun deleteSavingTarget(target: SavingTarget) = viewModelScope.launch {
+        repository.deleteSavingTarget(target)
+    }
+
+    fun addFundsToSavingTarget(target: SavingTarget, amountToAdd: Double) = viewModelScope.launch {
+        val updated = target.copy(currentAmount = target.currentAmount + amountToAdd)
+        repository.updateSavingTarget(updated)
+    }
+
+    // Backup & Restore
+    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+        val txs = repository.getTransactionsList()
+        val cats = repository.getCategoriesList()
+        val targets = repository.getSavingTargetsList()
+        backupRestoreManager.exportData(txs, cats, targets)
+    }
+
+    fun restoreBackupJson(jsonString: String, onComplete: (Boolean, String?) -> Unit) = viewModelScope.launch {
+        try {
+            val data = withContext(Dispatchers.IO) {
+                backupRestoreManager.parseBackup(jsonString)
+            }
+            settingsManager.currency = data.currency
+            settingsManager.language = data.language
+            _currency.value = data.currency
+            _language.value = data.language
+
+            repository.restoreDatabaseData(data.categories, data.transactions, data.savingTargets)
+            triggerWidgetUpdate()
+            onComplete(true, null)
+        } catch (e: Exception) {
+            onComplete(false, e.localizedMessage ?: "Unknown error")
+        }
     }
 }
 
